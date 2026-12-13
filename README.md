@@ -1,17 +1,39 @@
 # survey-analysis-eval-lab
 
-This is a public-health-survey AI evaluation prototype. Users ask plain-English questions about the **CDC BRFSS
-2025** survey. The tool answers with **survey-weighted** crude prevalence and design-based 95% CIs, and shows the
-exact computation it ran. Answers are scored against **values CDC itself published** (BRFSS Prevalence & Trends,
-data.cdc.gov `dttw-5yxu`).
+Public-health data analysts need to know whether an automated survey answer describes the population and
+measure they asked about. A plausible percentage can still answer the wrong question. This independent
+benchmark uses the CDC's 2025 Behavioral Risk Factor Surveillance System (BRFSS) to test whether a system
+can interpret a plain-English question, calculate a weighted percentage, or decline when the request is
+outside its scope. Survey weights let respondents contribute different amounts so the estimate represents
+the population the survey is designed to cover.
 
-**Headline results.**
+- **The calculations reproduced the published estimates after corrections.** The first run matched 90.2%
+  of subgroup cells, below the 95% pass bar. After documenting changes to match CDC's conventions, the code
+  reproduced all 7,897 overall and 157,897 subgroup cells compared, within 0.1 percentage point for each
+  estimate and both confidence limits. A separate check matched 318 of 320 jurisdiction median rows.
+  [First run](results/gate0_v1_prespecified/gate0_summary.json) · [Second run](results/gate0_summary.json)
+- **The router fell short of the primary reliability criterion.** On 166 held-out items, the
+  template → gpt-4o → gpt-4.1 router got 95.2% correct, 4.8 percentage points below the reference pipeline
+  supplied with the expected analysis specifications. The 95% confidence interval for the gap ran from
+  9.2 to 1.6 points below the reference, so the test could not rule out a shortfall larger than the
+  7.5-point margin set in advance. The router never escalated to gpt-4.1. On its own, gpt-4.1 got 97.6%
+  correct and met the margin in the planned secondary comparison. [Held-out results](results/test_summary.json)
+  · [Decision record](results/noninferiority.json)
 
-- **Gate 0 passed.** Deterministic, hand-specified code reproduces 100% of CDC's 7,897 overall and 157,897
-  break-out cells within 0.1 pp. It failed on the first, prespecified attempt.
-- **Primary non-inferiority test failed.** The prespecified router (template → gpt-4o → gpt-4.1) was **not shown
-  non-inferior** to the expert-specified pipeline: −4.8 pp, 95% CI [−9.2, −1.6], margin −7.5 pp.
-- **Secondary comparison passed.** gpt-4.1 alone met the margin: −2.4 pp [−6.0, +0.3].
+An analyst can use this evidence to decide where to keep a review step. The calculation is supported within
+the tested scope once the measure and population are confirmed. The router sometimes selected the wrong
+measure or population with high confidence, so the benchmark does not support handing it that decision
+unattended. The questions and expected answers were AI-authored, and the prototype has had no deployment
+or user study.
+
+## Start here
+
+1. [Trace a saved answer](docs/worked-example.md) from a Washington survey question to the CDC reference and
+   see why the system should decline a request about an unsupported subgroup. No setup required.
+2. [Review the results](results/tables.md) and [the protocol](docs/protocol.md) for the comparisons, scoring
+   rules, and changes made during the study.
+3. [Reproduce the calculations](#running-it) or inspect the [data sources](data/manifest.json) and
+   [engineering verification](docs/ai-assisted-engineering.md).
 
 ## How it works
 
@@ -23,21 +45,22 @@ spec ─► guard (catalog allow-list; unknown keys, variables, years, geographi
      ─► deterministic answer text ─► grounding check (every number in the text must come from the executor)
 ```
 
-- **The LLM can only choose catalog values.** It picks an indicator id, a response category, a geography and at
-  most one subgroup, or it abstains with a reason code. It never writes code or numbers. Every scored answer passed the grounding
-  check, including the 791 that involved an LLM call (`ungrounded_answers` = 0 in every summary).
+- **The LLM selects the analysis.** It picks a measure, a response category, a geography and at most one subgroup,
+  or it abstains with a reason code. The executor computes the estimate and interval. Every scored answer in the
+  final evaluation passed the numeric grounding check, including the 791 that involved an LLM call.
 - **Each answer shows its trace.** The trace lists the variable, the numerator and denominator codes, the
   denominator rule, the subgroup filter, the weight and design variables, and the variance method.
-- **National questions** use CDC's convention: the US value is a median of jurisdiction estimates, not a pooled
-  prevalence. The answer says so.
+- **National summaries** use CDC's convention of reporting a median of jurisdiction estimates. Pooled
+  national prevalence is outside the supported scope.
 - **Catalog.**
-  - `catalog/codebook.json` is parsed from the CDC codebook, with administrative variables dropped.
-  - `catalog/indicators.json` is the hand-specified mapping of 55 CDC P&T questions to LLCP variables and codes,
+  - The [codebook](catalog/codebook.json) is parsed from the CDC codebook, with administrative variables dropped.
+  - The [indicator catalog](catalog/indicators.json) maps 55 CDC Prevalence & Trends questions to survey variables and codes,
     plus 5 break-out categories.
 
 ## Prespecified protocol and addenda
 
-`docs/protocol.md` and `protocol.json` were committed (`570cead`) **before** Gate 0 and before any LLM call.
+The [written protocol](docs/protocol.md) and [machine-readable protocol](protocol.json) were committed
+(`570cead`) before Gate 0 and before any LLM call.
 
 | Addendum | What it records |
 |---|---|
@@ -51,7 +74,7 @@ spec ─► guard (catalog allow-list; unknown keys, variables, years, geographi
 **Commit hashes.** Before publication, the history was rewritten to remove local file-system paths from logs (and
 to rephrase some wording). Hashes recorded in `results/*.json`, `results/tables.md` and protocol addenda A2–A6 refer to the
 pre-rewrite history. Mapping: `ee64945` → `d07db7e`, `cd68f2b` → `74b3e9a`, `c6e13c6` → `56c889a`, `570cead` →
-`570cead`. Commit order and dates are unchanged. The full table is in `docs/commit-map.md`.
+`570cead`. Commit order and dates are unchanged. See the [full commit map](docs/commit-map.md).
 
 The held-out and stress runs below ran once, at commit `56c889a` (`code_dirty: false`), on the OpenAI API:
 
@@ -62,16 +85,16 @@ The held-out and stress runs below ran once, at commit `56c889a` (`code_dirty: f
 | gpt-4.1-mini (exploratory arm only) | `gpt-4.1-mini-2025-04-14` |
 
 Every logged call records the snapshot the API returned. Earlier provisional Azure results are superseded and
-kept only in `results/azure_provisional/`.
+kept in the [provisional results directory](results/azure_provisional/).
 
 ## Results
 
-All tables are generated into `results/tables.md` by `scripts/make_tables.py`.
+The [generated results tables](results/tables.md) are built by [`scripts/make_tables.py`](scripts/make_tables.py).
 
 ### Gate 0: deterministic code vs CDC published values
 
 Tolerance is |Δ| ≤ 0.1 pp on the point estimate and on both CI limits. Numbers come from
-`results/gate0_summary.json` and `results/gate0_v1_prespecified/gate0_summary.json`.
+the [final summary](results/gate0_summary.json) and [first-run summary](results/gate0_v1_prespecified/gate0_summary.json).
 
 | Cell set | Run 1 (prespecified conventions) | Run 2 (after addendum A1) |
 |---|---|---|
@@ -80,8 +103,9 @@ Tolerance is |Δ| ≤ 0.1 pp on the point estimate and on both CI limits. Number
 | CDC US / UW median rows (point only) | 96.9% (310 / 320) | **99.4% (318 / 320)** |
 
 - **Run 2 precision.** The maximum point difference was 0.005 pp, which is CDC's 2-decimal rounding. The maximum
-  CI difference was 0.019 pp. CDC's numerator `sample_size` matched exactly in 100% of compared cells.
-- **What run 1 exposed.** Run 1 surfaced four CDC conventions (`docs/gate0-investigation.md`):
+  CI difference was 0.0194 pp. CDC's numerator `sample_size` matched exactly in 100% of the overall and subgroup cells compared.
+- **What run 1 exposed.** The [failure investigation](docs/gate0-investigation.md) documents four CDC conventions.
+
   1. race comes from `_RACEPRV`, not `_RACE`;
   2. CIs are truncated to [0, 100];
   3. records missing the break-out variable are **dropped before** domain estimation, which changes the
@@ -92,7 +116,11 @@ Tolerance is |Δ| ≤ 0.1 pp on the point estimate and on both CI limits. Number
 
 ### Held-out test split: 166 items (119 answerable, 47 should-abstain), run once
 
-Numbers come from `results/test_summary.json` and `results/test_exploratory_summary.json`.
+For an answerable item, the main score checks whether the point estimate is within 0.1 percentage point of
+the published reference. The analysis specification is scored separately, and the confidence limits were
+checked in Gate 0. For an out-of-scope item, any abstention counts as correct. See the
+[scoring code](src/survey_lab/evaluate.py), [primary test summary](results/test_summary.json) and
+[exploratory test summary](results/test_exploratory_summary.json).
 
 | Policy | Outcome correct [95% CI] | Numeric agreement (answerable) | Abstain P / R | Cost total (per q) | Latency p50 / p95 | LLM calls | Cached / prompt tokens |
 |---|---|---|---|---|---|---|---|
@@ -113,7 +141,13 @@ Numbers come from `results/test_summary.json` and `results/test_exploratory_summ
 - **Latency** is per-call API latency logged at call time, plus local execution. Router arms reuse the logged
   latency of identical cached calls.
 
-#### Prespecified non-inferiority decision (protocol §8; `results/noninferiority.json`)
+The primary router made 104 model calls versus 166 for gpt-4.1 alone. The list-price estimates for
+those calls were $0.563 and $0.515, respectively, using the recorded cached-token counts.
+
+#### Prespecified non-inferiority decision
+
+The protocol requires the lower confidence limit for the paired difference to exceed −7.5 percentage
+points. The [decision record](results/noninferiority.json) gives the exact values.
 
 | Comparison (paired, Newcombe method 10) | Difference vs EXPERT | 95% CI | Margin −7.5 pp |
 |---|---|---|---|
@@ -133,7 +167,7 @@ Numbers come from `results/test_summary.json` and `results/test_exploratory_summ
 
 ### Stress set: 39 items written after the first held-out results, reported separately
 
-Numbers come from `results/stress_summary.json` and `results/stress_exploratory_summary.json`.
+See the [stress summary](results/stress_summary.json) and [exploratory stress summary](results/stress_exploratory_summary.json).
 
 | Policy | Outcome correct [95% CI] | Abstain P / R | Cost |
 |---|---|---|---|
@@ -147,21 +181,6 @@ Numbers come from `results/stress_summary.json` and `results/stress_exploratory_
 
 On adversarial wording, the template front end is the weakest link. When it is confidently wrong, the router
 inherits the error.
-
-### What the results say
-
-1. **The deterministic analysis is the strong part.** It reproduces CDC exactly, and every LLM answer is
-   grounded in it.
-2. **The best policy is the simplest LLM policy.** gpt-4.1 alone was the most accurate, and it met the
-   non-inferiority margin as the prespecified secondary.
-3. **The prespecified router lost on both accuracy and cost.**
-   - **Accuracy.** Its template tier silently misread questions it was confident about: "among veterans" became
-     the veteran indicator, and "caregivers" was ignored. Its gpt-4o tier over-abstained.
-   - **Cost.** gpt-4.1 is cheaper per call than gpt-4o at list price with caching. So routing through gpt-4o cost
-     more ($0.563) than always using gpt-4.1 ($0.515).
-4. **Cheap tiers trade accuracy for cost.**
-   - ROUTER_T41: template → gpt-4.1 cost 37% less than GPT41 and lost 0.6 pp.
-   - ROUTER_MINI (post-hoc): cost 85% less than GPT41 and lost 3.6 pp, mostly from missed abstentions.
 
 ## Failure modes observed
 
@@ -186,7 +205,8 @@ inherits the error.
 
 ## Spend
 
-Total spend on the OpenAI key was **$1.80** at list price, over 538 unique API calls (`results/spend.json`):
+Estimated spend for the logged OpenAI run was **$1.80** at list price, over 538 unique API calls.
+See the [spend record](results/spend.json).
 
 | Model | Calls | Spend |
 |---|---|---|
@@ -195,35 +215,39 @@ Total spend on the OpenAI key was **$1.80** at list price, over 538 unique API c
 | gpt-4.1-mini | 128 | $0.07 |
 
 - **Cap.** The USD 8 cap was enforced in the client.
-- **Prices.** OpenAI Standard-tier list prices, retrieved 2026-11-20, are in `docs/pricing.json`.
+- **Prices.** The repo records the [OpenAI Standard-tier list prices](docs/pricing.json) retrieved on 2026-11-20.
 - **Not counted.** The earlier provisional runs on an Azure OpenAI deployment (`results/azure_provisional/`) were
   superseded by the OpenAI API run and are not part of this total.
 
-## Limitations and what was NOT done
+## Scope and limitations
 
 - **The same author wrote everything that is scored.** The questions, the gold specs, the template matcher and the
   prompts were all written by the same AI agent. Prompts and matcher were tuned on dev only, but the author had
   seen the test wording. The sample is small: 166 held-out items and 39 stress items.
-- **EXPERT is near-perfect by construction.** It executes the gold spec. The comparison tests NL interpretation
-  and abstention, not arithmetic; Gate 0 tests the arithmetic.
+- **EXPERT is a reference pipeline.** It executes the expected specification for each item and returns its
+  specified abstention where applicable. Gate 0 tests the calculations separately.
 - **Dev was not re-run on the OpenAI provider.** The prompt was tuned on dev against the earlier Azure OpenAI
   deployments of gpt-4o and gpt-4.1, whose exact snapshots were not logged.
 - **Crude prevalence only.** No age adjustment, means, counts, trends, multi-subgroup or sub-state estimates.
 - **One survey year (2025).** California, Mississippi and Nevada contributed no 2025 data. National values follow
-  CDC's state-median convention, and no pooled national estimate is validated.
+  CDC's jurisdiction-median convention. Pooled national estimates are outside scope.
 - **Costs are list-price estimates** from logged tokens, not invoice amounts.
-- **gpt-5.2 was dropped** (A4). This is not a deployed or user-tested system: there is no UI and no
-  human-reviewer study.
+- **gpt-5.2 was dropped** (A4). All results describe this benchmark. Adoption, analyst time saved, and
+  public-health outcomes were outside the evaluation.
 
 ## Running it
 
-```
+Follow the [data manifest](data/manifest.json) for download URLs, expected paths and SHA-256 hashes. Extract
+the survey transport and codebook files to the paths used by `make data` in the [Makefile](Makefile).
+
+```sh
 uv sync
-# download the files listed in data/manifest.json into data/raw/ (gitignored), then:
 make data gate0 questions test
-make eval-offline        # replays cached LLM responses; fails on a cache miss, never calls an API
 ```
 
+- **Offline model replay.** `make eval-offline` requires a matching local
+  `results/llm_cache.jsonl` (gitignored). The command stops on a cache miss and makes no API calls.
+  A fresh checkout can inspect the [saved run records](results/runs/) and [generated tables](results/tables.md).
 - **Live calls** need `OPENAI_API_KEY` and `SURVEYLAB_LLM_ENABLED=1`.
 - **Spend cap.** `SURVEYLAB_SPEND_CAP_USD` (default 8) stops live calls at the cap.
 - **Azure.** `SURVEYLAB_LLM_PROVIDER=azure` exists only to replay the superseded Azure cache.
@@ -238,7 +262,7 @@ make eval-offline        # replays cached LLM responses; fails on a cache miss, 
 
 ## Provenance
 
-- `data/manifest.json` lists source URLs and SHA-256 hashes for the raw data.
-- The CDC reference snapshot is `gold/cdc_reference_2025.csv.gz`.
-- `docs/ai-assisted-engineering.md` describes how the code was produced: it was implemented by an AI coding agent
-  directed by Lu Zhang. That file also lists the defects caught by verification.
+- The [CDC reference snapshot](gold/cdc_reference_2025.csv.gz) contains aggregate rows from CDC Prevalence & Trends
+  (`dttw-5yxu`).
+- The [engineering note](docs/ai-assisted-engineering.md) records Lu Zhang's direction of the AI coding agent
+  and the defects caught during verification. See [third-party attribution](THIRD_PARTY.md) for source materials.
