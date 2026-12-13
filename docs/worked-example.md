@@ -41,18 +41,12 @@ values side by side. The estimate and both confidence limits agree within 0.1 pe
 The deterministic comparison tests the arithmetic with the measure and population already specified.
 The held-out record tests whether the model selected that specification from the question. Here it did.
 
-## When the system should decline
+## What a good match can still hide
 
-> Among veterans in Virginia, what percent smoke?
+The statewide calculation above passed. A separate subgroup check turned up a discrepancy. For Washington's White, non-Hispanic group, the initial count was 14,467. CDC reported 14,966. The gap of 499 was a clue about **who was included**.
 
-This held-out item (`a019`) asks for smoking prevalence with veteran status as a subgroup filter.
-The catalog includes veteran status as a measure. Its supported subgroup filters are sex, age group,
-race and ethnicity, education, and income. The expected response is to decline with
-`subgroup_not_in_catalog`. The router instead stopped at its template and reported the percentage
-of Virginia adults who had served on active duty. That estimate passed the numeric grounding check,
-and the evaluation marked the answer incorrect. Before using a result, an analyst can check the
-trace for both the requested outcome and who belongs in the denominator.
+The first calculation used `_RACE`. The published breakdown uses `_RACEPRV`, which assigns imputed values to some respondents whose race was unknown or refused. Switching to that definition brought all eight Washington group counts into agreement. Other corrections addressed confidence intervals and missing values. The [investigation log](gate0-investigation.md) shows each change and preserves the first run.
 
-[Expected answer and reason](../results/runs/test_EXPERT.jsonl#L131) ·
-[Actual router answer and score](../results/runs/test_ROUTER.jsonl#L131) ·
-[Back to the benchmark](../README.md)
+A reviewer can use the same check on a new cross-tabulation. Compare the group counts first. If they disagree, inspect the inclusion rules before interpreting any difference in rates.
+
+[Verify the saved records](check_examples.py) · [Back to the benchmark](../README.md)

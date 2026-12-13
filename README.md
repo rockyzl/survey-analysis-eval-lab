@@ -1,39 +1,30 @@
-# survey-analysis-eval-lab
+# CDC BRFSS Survey Analysis & Evaluation Lab
 
-Public-health data analysts need to know whether an automated survey answer describes the population and
-measure they asked about. A plausible percentage can still answer the wrong question. This independent
-benchmark uses the CDC's 2025 Behavioral Risk Factor Surveillance System (BRFSS) to test whether a system
-can interpret a plain-English question, calculate a weighted percentage, or decline when the request is
-outside its scope. Survey weights let respondents contribute different amounts so the estimate represents
-the population the survey is designed to cover.
+**Which number should go in a Washington health report, 18.74% or 17.31%?** Both come from the same survey. The first describes the people who answered. The second estimates the share of adults in the state who reported fair or poor health. For a statewide report, use **17.31%**.
 
-- **The calculations reproduced the published estimates after corrections.** The first run matched 90.2%
-  of subgroup cells, below the 95% pass bar. After documenting changes to match CDC's conventions, the code
-  reproduced all 7,897 overall and 157,897 subgroup cells compared, within 0.1 percentage point for each
-  estimate and both confidence limits. A separate check matched 318 of 320 jurisdiction median rows.
-  [First run](results/gate0_v1_prespecified/gate0_summary.json) · [Second run](results/gate0_summary.json)
-- **The router fell short of the primary reliability criterion.** On 166 held-out items, the
-  template → gpt-4o → gpt-4.1 router got 95.2% correct, 4.8 percentage points below the reference pipeline
-  supplied with the expected analysis specifications. The 95% confidence interval for the gap ran from
-  9.2 to 1.6 points below the reference, so the test could not rule out a shortfall larger than the
-  7.5-point margin set in advance. The router never escalated to gpt-4.1. On its own, gpt-4.1 got 97.6%
-  correct and met the margin in the planned secondary comparison. [Held-out results](results/test_summary.json)
-  · [Decision record](results/noninferiority.json)
+![Of 19,449 respondents, 3,644 reported fair or poor health. Weighting gives 17.31%, matching CDC, with a 95% interval of 16.64% to 17.98%.](docs/washington-estimate.png)
 
-An analyst can use this evidence to decide where to keep a review step. The calculation is supported within
-the tested scope once the measure and population are confirmed. The router sometimes selected the wrong
-measure or population with high confidence, so the benchmark does not support handing it that decision
-unattended. The questions and expected answers were AI-authored, and the prototype has had no deployment
-or user study.
+[Follow the calculation](docs/worked-example.md) · [See the saved answer](results/runs/test_GPT41.jsonl#L1) · [Check the data sources](data/manifest.json)
 
-## Start here
+## What can a survey analyst automate?
 
-1. [Trace a saved answer](docs/worked-example.md) from a Washington survey question to the CDC reference and
-   see why the system should decline a request about an unsupported subgroup. No setup required.
-2. [Review the results](results/tables.md) and [the protocol](docs/protocol.md) for the comparisons, scoring
-   rules, and changes made during the study.
-3. [Reproduce the calculations](#running-it) or inspect the [data sources](data/manifest.json) and
-   [engineering verification](docs/ai-assisted-engineering.md).
+I tested two decisions separately using the CDC's 2025 Behavioral Risk Factor Surveillance System (BRFSS). One is how to calculate an estimate. The other is how to translate someone's question into the right analysis.
+
+**1. Reuse the calculation once the definitions match.** The first run matched only 90.2% of published subgroup results. In one Washington group, the code counted 14,467 respondents and CDC counted 14,966. Tracking down the missing 499 exposed a difference in how the two tables assigned respondents to groups.
+
+After aligning group definitions and confidence interval rules, the code reproduced **165,794 of 165,794** overall and subgroup results across jurisdictions. Each estimate and both confidence limits matched within 0.1 percentage point. A separate check of median rows matched 318 of 320.
+
+[First run](results/gate0_v1_prespecified/gate0_summary.json) · [What changed](docs/gate0-investigation.md) · [Corrected run](results/gate0_summary.json)
+
+**2. Keep a reviewer for the question.** The automated workflow answered or correctly declined 158 of 166 held-out questions. A reference program given the intended analysis for each question scored 166 of 166. The study could not rule out a loss larger than the 7.5 percentage points allowed in advance.
+
+![The workflow scored 95.2%. The estimated difference from the reference was −4.8 points. Its 95% interval from −9.2 to −1.6 crosses the −7.5 point limit.](docs/review-decision.png)
+
+Before using a number, check the outcome, population and subgroup the workflow selected. The benchmark uses AI-authored questions and expected answers. It measures performance on that test set. It has no field deployment or user study.
+
+[Held-out scores](results/test_summary.json) · [Decision record](results/noninferiority.json) · [Study protocol](docs/protocol.md) · [All results](results/tables.md)
+
+**Verify the examples** with `python docs/check_examples.py` from the repository root. The [check](docs/check_examples.py) reads saved results with Python's standard library. No API key or new model run is needed. You can also [run the pipeline](#running-it) or [review engineering checks](docs/ai-assisted-engineering.md).
 
 ## How it works
 
